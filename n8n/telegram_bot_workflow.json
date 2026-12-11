@@ -1,0 +1,772 @@
+{
+ "name": "Baku Social - Telegram Bot",
+ "nodes": [
+  {
+   "parameters": {
+    "updates": [
+     "message",
+     "callback_query"
+    ],
+    "additionalFields": {}
+   },
+   "id": "d1000000-0000-4000-8000-000000000001",
+   "name": "Telegram Trigger",
+   "type": "n8n-nodes-base.telegramTrigger",
+   "typeVersion": 1.1,
+   "position": [
+    0,
+    300
+   ],
+   "webhookId": "7f3c2a10-5b4e-4c8d-9a21-6e0f1b2c3d4e"
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose"
+     },
+     "conditions": [
+      {
+       "id": "cd1000000-0000-4000-8000-000000000002",
+       "leftValue": "={{ !!$json.callback_query }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "d1000000-0000-4000-8000-000000000002",
+   "name": "Button tapped?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    240,
+    80
+   ]
+  },
+  {
+   "parameters": {
+    "resource": "callback",
+    "queryId": "={{ $('Telegram Trigger').item.json.callback_query.id }}",
+    "additionalFields": {}
+   },
+   "id": "d1000000-0000-4000-8000-000000000003",
+   "name": "Stop button spinner",
+   "type": "n8n-nodes-base.telegram",
+   "typeVersion": 1.2,
+   "position": [
+    480,
+    20
+   ],
+   "onError": "continueRegularOutput",
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 1000
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "http://host.docker.internal:8000/bot/reply",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ text: $json.message ? ($json.message.text || '') : $json.callback_query.data, telegram_id: String(($json.message || $json.callback_query.message).chat.id), name: ($json.message || $json.callback_query).from.first_name, button: !!$json.callback_query }) }}",
+    "options": {}
+   },
+   "id": "d1000000-0000-4000-8000-000000000004",
+   "name": "Ask Baku Social API",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    240,
+    400
+   ],
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 1000
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose"
+     },
+     "conditions": [
+      {
+       "id": "cd1000000-0000-4000-8000-000000000005",
+       "leftValue": "={{ $json.found }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "d1000000-0000-4000-8000-000000000005",
+   "name": "Venue card?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    480,
+    400
+   ]
+  },
+  {
+   "parameters": {
+    "chatId": "={{ ($('Telegram Trigger').item.json.message || $('Telegram Trigger').item.json.callback_query.message).chat.id }}",
+    "text": "={{ $json.text }}",
+    "replyMarkup": "inlineKeyboard",
+    "inlineKeyboard": {
+     "rows": [
+      {
+       "row": {
+        "buttons": [
+         {
+          "text": "={{ $json.buttons.b1_text }}",
+          "additionalFields": {
+           "callback_data": "={{ $json.buttons.b1_data }}"
+          }
+         },
+         {
+          "text": "={{ $json.buttons.url_text }}",
+          "additionalFields": {
+           "url": "={{ $json.buttons.url }}"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "row": {
+        "buttons": [
+         {
+          "text": "={{ $json.buttons.b3_text }}",
+          "additionalFields": {
+           "callback_data": "={{ $json.buttons.b3_data }}"
+          }
+         },
+         {
+          "text": "={{ $json.buttons.b4_text }}",
+          "additionalFields": {
+           "callback_data": "={{ $json.buttons.b4_data }}"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "row": {
+        "buttons": [
+         {
+          "text": "={{ $('Ask Baku Social API').item.json.app_links.ios_text }}",
+          "additionalFields": {
+           "url": "={{ $('Ask Baku Social API').item.json.app_links.ios_url }}"
+          }
+         },
+         {
+          "text": "={{ $('Ask Baku Social API').item.json.app_links.android_text }}",
+          "additionalFields": {
+           "url": "={{ $('Ask Baku Social API').item.json.app_links.android_url }}"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    },
+    "additionalFields": {
+     "appendAttribution": false
+    }
+   },
+   "id": "d1000000-0000-4000-8000-000000000006",
+   "name": "Send venue card",
+   "type": "n8n-nodes-base.telegram",
+   "typeVersion": 1.2,
+   "position": [
+    720,
+    300
+   ],
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 1000
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose"
+     },
+     "conditions": [
+      {
+       "id": "cd1000000-0000-4000-8000-000000000007",
+       "leftValue": "={{ !!$('Ask Baku Social API').item.json.ad }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "d1000000-0000-4000-8000-000000000007",
+   "name": "Picture ad?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    960,
+    300
+   ]
+  },
+  {
+   "parameters": {
+    "url": "={{ 'http://host.docker.internal:8000' + $('Ask Baku Social API').item.json.ad.image_path }}",
+    "options": {
+     "response": {
+      "response": {
+       "responseFormat": "file"
+      }
+     }
+    }
+   },
+   "id": "d1000000-0000-4000-8000-000000000008",
+   "name": "Get ad picture",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1200,
+    220
+   ],
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "operation": "sendPhoto",
+    "chatId": "={{ ($('Telegram Trigger').item.json.message || $('Telegram Trigger').item.json.callback_query.message).chat.id }}",
+    "binaryData": true,
+    "binaryPropertyName": "data",
+    "replyMarkup": "inlineKeyboard",
+    "inlineKeyboard": {
+     "rows": [
+      {
+       "row": {
+        "buttons": [
+         {
+          "text": "✨ See offer",
+          "additionalFields": {
+           "callback_data": "={{ $('Ask Baku Social API').item.json.ad.button_data }}"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    },
+    "additionalFields": {
+     "caption": "={{ $('Ask Baku Social API').item.json.ad.caption }}"
+    }
+   },
+   "id": "d1000000-0000-4000-8000-000000000009",
+   "name": "Send ad picture",
+   "type": "n8n-nodes-base.telegram",
+   "typeVersion": 1.2,
+   "position": [
+    1440,
+    220
+   ],
+   "onError": "continueRegularOutput",
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 1000
+  },
+  {
+   "parameters": {
+    "chatId": "={{ ($('Telegram Trigger').item.json.message || $('Telegram Trigger').item.json.callback_query.message).chat.id }}",
+    "text": "={{ $('Ask Baku Social API').item.json.text }}",
+    "replyMarkup": "replyKeyboard",
+    "replyKeyboard": {
+     "rows": [
+      {
+       "row": {
+        "buttons": [
+         {
+          "text": "🏠 Home"
+         },
+         {
+          "text": "🏙 Venues"
+         }
+        ]
+       }
+      },
+      {
+       "row": {
+        "buttons": [
+         {
+          "text": "🎉 Events"
+         },
+         {
+          "text": "📋 My bookings"
+         }
+        ]
+       }
+      }
+     ]
+    },
+    "replyKeyboardOptions": {
+     "resize_keyboard": true
+    },
+    "additionalFields": {
+     "appendAttribution": false
+    }
+   },
+   "id": "d1000000-0000-4000-8000-000000000010",
+   "name": "Send message",
+   "type": "n8n-nodes-base.telegram",
+   "typeVersion": 1.2,
+   "position": [
+    1200,
+    760
+   ],
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 1000
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose"
+     },
+     "conditions": [
+      {
+       "id": "cd3000000-0000-4000-8000-000000000001",
+       "leftValue": "={{ !!$('Ask Baku Social API').item.json.two_buttons }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "d3000000-0000-4000-8000-000000000001",
+   "name": "Two buttons?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    720,
+    520
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose"
+     },
+     "conditions": [
+      {
+       "id": "cd3000000-0000-4000-8000-000000000002",
+       "leftValue": "={{ !!$('Ask Baku Social API').item.json.link }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "d3000000-0000-4000-8000-000000000002",
+   "name": "Link button?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    960,
+    640
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose"
+     },
+     "conditions": [
+      {
+       "id": "cd3000000-0000-4000-8000-000000000003",
+       "leftValue": "={{ !!$('Ask Baku Social API').item.json.rating }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "d3000000-0000-4000-8000-000000000003",
+   "name": "Rating buttons?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    1440,
+    520
+   ]
+  },
+  {
+   "parameters": {
+    "chatId": "={{ ($('Telegram Trigger').item.json.message || $('Telegram Trigger').item.json.callback_query.message).chat.id }}",
+    "text": "={{ $('Ask Baku Social API').item.json.text }}",
+    "replyMarkup": "inlineKeyboard",
+    "inlineKeyboard": {
+     "rows": [
+      {
+       "row": {
+        "buttons": [
+         {
+          "text": "={{ $('Ask Baku Social API').item.json.two_buttons.b1_text }}",
+          "additionalFields": {
+           "callback_data": "={{ $('Ask Baku Social API').item.json.two_buttons.b1_data }}"
+          }
+         },
+         {
+          "text": "={{ $('Ask Baku Social API').item.json.two_buttons.b2_text }}",
+          "additionalFields": {
+           "callback_data": "={{ $('Ask Baku Social API').item.json.two_buttons.b2_data }}"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    },
+    "additionalFields": {
+     "appendAttribution": false
+    }
+   },
+   "id": "d3000000-0000-4000-8000-000000000011",
+   "name": "Send with 2 buttons",
+   "type": "n8n-nodes-base.telegram",
+   "typeVersion": 1.2,
+   "position": [
+    960,
+    460
+   ],
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 1000
+  },
+  {
+   "parameters": {
+    "chatId": "={{ ($('Telegram Trigger').item.json.message || $('Telegram Trigger').item.json.callback_query.message).chat.id }}",
+    "text": "={{ $('Ask Baku Social API').item.json.text }}",
+    "replyMarkup": "inlineKeyboard",
+    "inlineKeyboard": {
+     "rows": [
+      {
+       "row": {
+        "buttons": [
+         {
+          "text": "={{ $('Ask Baku Social API').item.json.link.text }}",
+          "additionalFields": {
+           "url": "={{ $('Ask Baku Social API').item.json.link.url }}"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    },
+    "additionalFields": {
+     "appendAttribution": false
+    }
+   },
+   "id": "d3000000-0000-4000-8000-000000000012",
+   "name": "Send with link",
+   "type": "n8n-nodes-base.telegram",
+   "typeVersion": 1.2,
+   "position": [
+    1200,
+    580
+   ],
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 1000
+  },
+  {
+   "parameters": {
+    "chatId": "={{ ($('Telegram Trigger').item.json.message || $('Telegram Trigger').item.json.callback_query.message).chat.id }}",
+    "text": "={{ $('Ask Baku Social API').item.json.rating.question }}",
+    "replyMarkup": "inlineKeyboard",
+    "inlineKeyboard": {
+     "rows": [
+      {
+       "row": {
+        "buttons": [
+         {
+          "text": "={{ $('Ask Baku Social API').item.json.rating.labels[0] }}",
+          "additionalFields": {
+           "callback_data": "={{ $('Ask Baku Social API').item.json.rating.data[0] }}"
+          }
+         },
+         {
+          "text": "={{ $('Ask Baku Social API').item.json.rating.labels[1] }}",
+          "additionalFields": {
+           "callback_data": "={{ $('Ask Baku Social API').item.json.rating.data[1] }}"
+          }
+         },
+         {
+          "text": "={{ $('Ask Baku Social API').item.json.rating.labels[2] }}",
+          "additionalFields": {
+           "callback_data": "={{ $('Ask Baku Social API').item.json.rating.data[2] }}"
+          }
+         },
+         {
+          "text": "={{ $('Ask Baku Social API').item.json.rating.labels[3] }}",
+          "additionalFields": {
+           "callback_data": "={{ $('Ask Baku Social API').item.json.rating.data[3] }}"
+          }
+         },
+         {
+          "text": "={{ $('Ask Baku Social API').item.json.rating.labels[4] }}",
+          "additionalFields": {
+           "callback_data": "={{ $('Ask Baku Social API').item.json.rating.data[4] }}"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    },
+    "additionalFields": {
+     "appendAttribution": false
+    }
+   },
+   "id": "d3000000-0000-4000-8000-000000000013",
+   "name": "Send rating buttons",
+   "type": "n8n-nodes-base.telegram",
+   "typeVersion": 1.2,
+   "position": [
+    1680,
+    520
+   ],
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 1000
+  }
+ ],
+ "connections": {
+  "Telegram Trigger": {
+   "main": [
+    [
+     {
+      "node": "Button tapped?",
+      "type": "main",
+      "index": 0
+     },
+     {
+      "node": "Ask Baku Social API",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Button tapped?": {
+   "main": [
+    [
+     {
+      "node": "Stop button spinner",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    []
+   ]
+  },
+  "Ask Baku Social API": {
+   "main": [
+    [
+     {
+      "node": "Venue card?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Venue card?": {
+   "main": [
+    [
+     {
+      "node": "Send venue card",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Two buttons?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Send venue card": {
+   "main": [
+    [
+     {
+      "node": "Picture ad?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Picture ad?": {
+   "main": [
+    [
+     {
+      "node": "Get ad picture",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    []
+   ]
+  },
+  "Get ad picture": {
+   "main": [
+    [
+     {
+      "node": "Send ad picture",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Two buttons?": {
+   "main": [
+    [
+     {
+      "node": "Send with 2 buttons",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Link button?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Link button?": {
+   "main": [
+    [
+     {
+      "node": "Send with link",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Send message",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Send with 2 buttons": {
+   "main": [
+    [
+     {
+      "node": "Rating buttons?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Send with link": {
+   "main": [
+    [
+     {
+      "node": "Rating buttons?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Send message": {
+   "main": [
+    [
+     {
+      "node": "Rating buttons?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Rating buttons?": {
+   "main": [
+    [
+     {
+      "node": "Send rating buttons",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    []
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1"
+ },
+ "pinData": {}
+}

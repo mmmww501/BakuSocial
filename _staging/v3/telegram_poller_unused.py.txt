@@ -1,0 +1,197 @@
+# telegram_poller.py
+# Talks to Telegram WITHOUT ngrok.
+#
+# With n8n, Telegram has to PUSH every message to a public https address (that's
+# what ngrok was for). Here we do it the other way round: this script ASKS
+# Telegram for new messages every couple of seconds ("long polling"), so it works
+# on a laptop with no public address at all.
+#
+# It starts by itself together with the API (see api.py) when TELEGRAM_BOT_TOKEN
+# is in the .env file. You can also run it on its own:  python telegram_poller.py
+#
+# It builds the same messages and buttons as the n8n "Baku Social - Telegram Bot"
+# workflow. The two n8n schedules (occupancy + waitlist/rating alerts) keep
+# running in n8n - they only SEND to Telegram, so they never needed ngrok.
+
+import json
+import os
+import threading
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+from dotenv import load_dotenv
+from sqlalchemy.orm import Session
+
+from databasefile import engine
+import venue_service
+
+load_dotenv()
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MENU_KEYBOARD = {
+    "keyboard": [[{"text": "🏠 Home"}, {"text": "🏙 Venues"}],
+                 [{"text": "🎉 Events"}, {"text": "📋 My bookings"}]],
+    "resize_keyboard": True
+}
+
+
+def token():
+    return os.getenv("TELEGRAM_BOT_TOKEN")
+
+
+def call(method, payload, timeout=40):
+    """Call one Telegram Bot API method with a JSON body."""
+    request = urllib.request.Request(
+        "https://api.telegram.org/bot" + token() + "/" + method,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST"
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read())
+
+
+def send_photo(chat_id, path, caption, keyboard):
+    """sendPhoto needs a file upload (multipart form), not JSON."""
+    boundary = uuid.uuid4().hex
+    with open(path, "rb") as f:
+        picture = f.read()
+
+    def field(name, value):
+        return ("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n"
+                + value + "\r\n").encode("utf-8")
+
+    body = (field("chat_id", str(chat_id)) + field("caption", caption)
+            + field("reply_markup", json.dumps(keyboard))
+            + ("--" + boundary + "\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"ad.png\"\r\n"
+               "Content-Type: image/png\r\n\r\n").encode("utf-8")
+            + picture + ("\r\n--" + boundary + "--\r\n").encode("utf-8"))
+    request = urllib.request.Request(
+        "https://api.telegram.org/bot" + token() + "/sendPhoto", data=body,
+        headers={"Content-Type": "multipart/form-data; boundary=" + boundary}, method="POST")
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.loads(response.read())
+
+
+def button(text, data=None, url=None):
+    if not text or not (data or url):
+        return None
+    return {"text": text, "url": url} if url else {"text": text, "callback_data": data}
+
+
+def inline(*rows):
+    clean = [[b for b in row if b] for row in rows]
+    return {"inline_keyboard": [row for row in clean if row]}
+
+
+def send_reply(chat_id, reply):
+    """Same choices as the n8n workflow: venue card / 2 buttons / link / plain + menu."""
+
+    text = reply.get("text") or "…"
+
+    if reply.get("found") and reply.get("buttons"):
+        b = reply["buttons"]
+        apps = reply.get("app_links") or {}
+        markup = inline(
+            [button(b.get("b1_text"), b.get("b1_data")), button(b.get("url_text"), url=b.get("url"))],
+            [button(b.get("b3_text"), b.get("b3_data")), button(b.get("b4_text"), b.get("b4_data"))],
+            [button(apps.get("ios_text"), url=apps.get("ios_url")),
+             button(apps.get("android_text"), url=apps.get("android_url"))])
+    elif reply.get("two_buttons"):
+        t = reply["two_buttons"]
+        markup = inline([button(t.get("b1_text"), t.get("b1_data")), button(t.get("b2_text"), t.get("b2_data"))])
+    elif reply.get("link"):
+        markup = inline([button(reply["link"]["text"], url=reply["link"]["url"])])
+    else:
+        markup = MENU_KEYBOARD
+
+    call("sendMessage", {"chat_id": chat_id, "text": text, "reply_markup": markup})
+
+    # Picture ad after a venue card
+    ad = reply.get("ad")
+    if reply.get("found") and ad:
+        path = os.path.join(HERE, ad["image_path"].lstrip("/"))
+        if os.path.exists(path):
+            try:
+                send_photo(chat_id, path, ad["caption"],
+                           inline([button(ad.get("button_text") or "✨ See offer", ad["button_data"])]))
+            except Exception as error:
+                print("Ad not sent:", error)
+
+    # 😡1 .. 🤩5 rating buttons as a follow-up message
+    rating = reply.get("rating")
+    if rating:
+        row = [button(label, data) for label, data in zip(rating["labels"], rating["data"])]
+        call("sendMessage", {"chat_id": chat_id, "text": rating.get("question") or "Tap to rate:",
+                             "reply_markup": inline(row)})
+
+
+def handle(update):
+    if "callback_query" in update:
+        query = update["callback_query"]
+        try:
+            call("answerCallbackQuery", {"callback_query_id": query["id"]})   # stop the button spinner
+        except Exception:
+            pass
+        chat_id = query["message"]["chat"]["id"]
+        text, name, from_button = query.get("data", ""), query["from"].get("first_name"), True
+    elif "message" in update:
+        message = update["message"]
+        chat_id = message["chat"]["id"]
+        text, name, from_button = message.get("text", ""), message["from"].get("first_name"), False
+    else:
+        return
+
+    with Session(engine) as session:
+        reply = venue_service.bot_reply(session, text, str(chat_id), name, from_button)
+    send_reply(chat_id, reply)
+
+
+def run_forever():
+    if not token():
+        print("telegram_poller: no TELEGRAM_BOT_TOKEN in .env - not polling.")
+        return
+
+    # A bot can either push to a webhook (n8n + ngrok) OR be polled - not both.
+    try:
+        call("deleteWebhook", {"drop_pending_updates": False})
+    except Exception as error:
+        print("telegram_poller: deleteWebhook failed:", error)
+
+    print("telegram_poller: listening for Telegram messages (no ngrok needed)")
+    offset = None
+    while True:
+        try:
+            payload = {"timeout": 30, "allowed_updates": ["message", "callback_query"]}
+            if offset:
+                payload["offset"] = offset
+            result = call("getUpdates", payload, timeout=40)
+            for update in result.get("result", []):
+                offset = update["update_id"] + 1
+                try:
+                    handle(update)
+                except Exception as error:
+                    print("telegram_poller: could not answer a message:", error)
+        except urllib.error.HTTPError as error:
+            if error.code == 409:   # a webhook got set again (e.g. n8n restarted) - take over again
+                try:
+                    call("deleteWebhook", {"drop_pending_updates": False})
+                except Exception:
+                    pass
+            else:
+                print("telegram_poller:", error)
+            time.sleep(3)
+        except Exception as error:
+            print("telegram_poller:", error)
+            time.sleep(3)
+
+
+def start_in_background():
+    thread = threading.Thread(target=run_forever, daemon=True)
+    thread.start()
+
+
+if __name__ == "__main__":
+    run_forever()
