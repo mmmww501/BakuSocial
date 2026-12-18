@@ -9,3 +9,4 @@ __pycache__/
 
 # backups / local notes
 _staging/
+HANDOFF.md
