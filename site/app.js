@@ -197,6 +197,7 @@ function showReply(reply, userText = "") {
   const line = butlerLine(userText, reply);
   const box = bubble("butler", (line ? '<b class="hype">' + format(line) + "</b>\n\n" : "") + format(reply.text));
   window.drawSeating?.(box, reply);
+  window.butlerPose?.(reply);
   const firstLine = (reply.text || "").split("\n").find(l => l.trim()) || "";
   say((line ? line + " " : "") + (line && reply.found ? "" : firstLine));
 

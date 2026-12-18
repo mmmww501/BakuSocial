@@ -90,7 +90,7 @@ Backups of earlier versions: `_staging/v2_backup`, `_staging/v3`, `_staging/v4`.
 - Claude's approvals so far tonight: Docker Desktop + PyCharm (stop `fastapi-backend`, run the API), ChatGPT app (read-only, to write this note), browser pane on localhost:8001 and localhost:5678 (n8n).
 
 ## Open items
-- [ ] **LATER (Shayan's idea, 17 Dec) · Butler poses** — not real animation, just swap the butler picture by what's happening: adds a drink (e.g. vodka) → he points at you; bigger spend / more guests → more excited pose; cancel → crossed arms; booking finished → disco lights + confetti around him. Site work, so Codex's when Shayan says go. Not started.
+- [~] **Light version DONE 18 Dec (site/poses.js); full drawn poses still LATER · Butler poses** — not real animation, just swap the butler picture by what's happening: adds a drink (e.g. vodka) → he points at you; bigger spend / more guests → more excited pose; cancel → crossed arms; booking finished → disco lights + confetti around him. Site work, so Codex's when Shayan says go. Not started.
 
 **Needs a decision / check**
 - [x] `run_api.py` binds `127.0.0.1` and n8n still reaches `host.docker.internal:8001` (crowd updates succeeding since 22:00 on 16 Dec). Keep it.
@@ -109,6 +109,7 @@ Backups of earlier versions: `_staging/v2_backup`, `_staging/v3`, `_staging/v4`.
 
 ## Log (newest first)
 
+- 2026-12-18 15:58 · Claude · Butler reactions (Shayan's "poses" idea, light version): new site/poses.js + one hook in app.js showReply + script tag (cache-busted ?v=1218b) in index.html. Booked/paid → disco glow + confetti + 🎉; drink added → leans in + 👉; cancelled → shakes head, greys out + 🙅. No new drawings yet. Cleaned up test bookings #10, #13 in the browser-pane session.
 - 2026-12-18 15:48 · Claude · site/seating.js: legend (Free/Reserved/Taken); while the butler asks "which table", free tables pulse and can be tapped to pick them (sends the number). Docs made: Commands EN, Commands AZ, Tech stack + Q&A.
 - 2026-12-18 15:35 · Claude · venue_service.py: "done"/"that's it"/"ok" at the drinks step now goes to the summary (was stuck); "pay 3"/"split 3" in the middle of a new booking pays/splits booking #3 and returns to the new booking (was read as table 3); "events" hides past dates. Tested in a SQLite copy. Git: removed .env from the repo (still on disk), added .env.example, _staging/ ignored, committed eb804e8 — Shayan pushes from PyCharm.
 - 17 Dec · Codex · Explicit home logo colors and no underline for visited and active links. Versioned style.css in site/index.html.
