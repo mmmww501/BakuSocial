@@ -48,7 +48,7 @@
   },
   {
    "parameters": {
-    "jsCode": "// Turn live venue data into a short fact sheet for Gemma\nconst body = $('Question from bot').first().json.body || {};\nconst question = String(body.question || '').slice(0, 500);\n\nconst venues = $('Live venues').all().map(i => i.json).filter(v => v && v.name);\nconst events = $('Events').all().map(i => i.json).filter(e => e && e.name);\n\nconst venueLines = venues.map(v =>\n  `- ${v.name} (${v.category}, ${v.location}): ${v.status}, ${v.occupancy}% full, ${v.female_ratio}% women / ${v.male_ratio}% men, table from ${v.table_price} AZN`\n).join('\\n');\n\nconst eventLines = events.map(e =>\n  `- ${e.name} at ${e.venue}, ${e.date} ${e.time}, music: ${e.music}, entry ${e.entry_fee} AZN`\n).join('\\n') || '- none listed';\n\nconst system = [\n  'You are the Baku Social butler: a polite, slightly funny English butler who helps people pick a venue in Baku.',\n  'Answer ONLY from the live data below. If the answer is not in the data, say you do not know and suggest typing /help.',\n  'Never invent venues, prices or numbers. At most 3 short sentences. No markdown.',\n  'Reply in the same language as the question (English or Azerbaijani).',\n  '',\n  'LIVE VENUES:',\n  venueLines,\n  '',\n  'EVENTS:',\n  eventLines\n].join('\\n');\n\nreturn [{ json: {\n  model: 'gemma4:e2b',\n  stream: false,\n  keep_alive: '30m',\n  options: { temperature: 0.3, num_ctx: 4096 },\n  messages: [\n    { role: 'system', content: system },\n    { role: 'user', content: question }\n  ]\n} }];"
+    "jsCode": "// Turn live venue data into a short fact sheet for Gemma\nconst body = $('Question from bot').first().json.body || {};\nconst question = String(body.question || '').slice(0, 500);\n\nconst venues = $('Live venues').all().map(i => i.json).filter(v => v && v.name);\nconst events = $('Events').all().map(i => i.json).filter(e => e && e.name);\n\nconst venueLines = venues.map(v =>\n  `- ${v.name} (${v.category}, ${v.location}): ${v.status}, ${v.occupancy}% full, ${v.female_ratio}% women / ${v.male_ratio}% men, table from ${v.table_price} AZN`\n).join('\\n');\n\nconst eventLines = events.map(e =>\n  `- ${e.name} at ${e.venue}, ${e.date} ${e.time}, music: ${e.music}, entry ${e.entry_fee} AZN`\n).join('\\n') || '- none listed';\n\nconst system = [\n  'You are the Baku Social butler: a polite, slightly funny English butler who helps people pick a venue in Baku.',\n  'Answer ONLY from the live data below. If the answer is not in the data, say you do not know and suggest typing /help.',\n  'Never invent venues, prices or numbers. At most 3 short sentences. No markdown.',\n  'Reply in the same language as the question (English or Azerbaijani).',\n  '',\n  'LIVE VENUES:',\n  venueLines,\n  '',\n  'EVENTS:',\n  eventLines\n].join('\\n');\n\nreturn [{ json: { system, question } }];"
    },
    "name": "Build Gemma prompt",
    "type": "n8n-nodes-base.code",
@@ -60,27 +60,39 @@
   },
   {
    "parameters": {
-    "method": "POST",
-    "url": "http://ollama:11434/api/chat",
-    "sendBody": true,
-    "specifyBody": "json",
-    "jsonBody": "={{ JSON.stringify($json) }}",
+    "promptType": "define",
+    "text": "={{ $json.question }}",
     "options": {
-     "timeout": 180000,
-     "response": {
-      "response": {
-       "neverError": true
-      }
-     }
+     "systemMessage": "={{ $json.system }}"
     }
    },
-   "name": "Ask Gemma (Ollama)",
-   "type": "n8n-nodes-base.httpRequest",
-   "typeVersion": 4.2,
+   "name": "Ask Gemma (AI Agent)",
+   "type": "@n8n/n8n-nodes-langchain.agent",
+   "typeVersion": 1.7,
    "position": [
     880,
     0
    ]
+  },
+  {
+   "parameters": {
+    "model": "batiai/gemma4-e2b:q4",
+    "options": {
+     "temperature": 0.3
+    }
+   },
+   "name": "Ollama Gemma4",
+   "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+   "typeVersion": 1,
+   "position": [
+    880,
+    220
+   ],
+   "credentials": {
+    "ollamaApi": {
+     "name": "Ollama account"
+    }
+   }
   },
   {
    "parameters": {
@@ -89,14 +101,14 @@
       {
        "id": "a1",
        "name": "answer",
-       "value": "={{ $json.message ? String($json.message.content || '').replace(/<think>[\\s\\S]*?<\\/think>/g, '').trim() : 'GEMMA ERROR: ' + JSON.stringify($json.error || $json) }}",
-       "type": "string"
+       "type": "string",
+       "value": "={{ String($json.output || '').replace(/<think>[\\s\\S]*?<\\/think>/g, '').trim() }}"
       },
       {
        "id": "a2",
        "name": "model",
-       "value": "={{ $json.model }}",
-       "type": "string"
+       "type": "string",
+       "value": "batiai/gemma4-e2b:q4"
       }
      ]
     },
@@ -149,19 +161,30 @@
    "main": [
     [
      {
-      "node": "Ask Gemma (Ollama)",
+      "node": "Ask Gemma (AI Agent)",
       "type": "main",
       "index": 0
      }
     ]
    ]
   },
-  "Ask Gemma (Ollama)": {
+  "Ask Gemma (AI Agent)": {
    "main": [
     [
      {
       "node": "Answer",
       "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Ollama Gemma4": {
+   "ai_languageModel": [
+    [
+     {
+      "node": "Ask Gemma (AI Agent)",
+      "type": "ai_languageModel",
       "index": 0
      }
     ]
