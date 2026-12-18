@@ -4,6 +4,10 @@ Find out how busy Baku's restaurants, bars and clubs are, see the gender ratio,
 upcoming parties and sponsored offers, and book or get directions — inside Telegram.
 **All statistics, phone numbers, links and ads are demo data.**
 
+## Local website
+
+With the database set up, run `python run_api.py` in the project environment and open http://127.0.0.1:8001/site/. The website uses FastAPI directly by default. The optional website workflow can be tested with `?chat=n8n` after activating it locally. Telegram and schedules require n8n.
+
 ## How it fits together
 
 ```
@@ -42,8 +46,8 @@ n8n Schedule (every 10 min) ──► POST /simulate  (guests come and go)
    `column venues.phone does not exist`:
    `python add_contacts.py`
 3. **Start the API**:
-   `uvicorn api:app --reload --host 0.0.0.0`
-   Open http://127.0.0.1:8000/docs and try `/venues/search` with `velvet bar`.
+   `python run_api.py`
+   Open http://127.0.0.1:8001/docs and try `/venues/search` with `velvet bar`.
 4. **Telegram bot token**: in Telegram, BotFather → `/newbot` → copy the token.
    Put it in n8n (Credentials → Telegram API). Never put it in code or chat.
 5. **Import the workflows** in n8n (Workflows → Import from File) and choose the
@@ -52,10 +56,10 @@ n8n Schedule (every 10 min) ──► POST /simulate  (guests come and go)
    address. On a laptop use a tunnel (for example ngrok: `ngrok http 5678`, then set
    `WEBHOOK_URL` in n8n's docker-compose to that https address and restart), or run
    n8n on your DigitalOcean server.
-7. **Activate** both workflows and message your bot: `velvet bar`, `events`, `clubs`.
+7. **Activate** the three Telegram and schedule workflows and message your bot: `velvet bar`, `events`, `clubs`.
 
-n8n runs in Docker, so it reaches the API at `http://host.docker.internal:8000`.
-If your n8n is not in Docker, change it to `http://127.0.0.1:8000` in both
+n8n runs in Docker, so it reaches the API at `http://host.docker.internal:8001`.
+If your n8n is not in Docker, change it to `http://127.0.0.1:8001` in all
 HTTP Request nodes.
 
 ## Optional: AI sponsored messages

@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Baku Social · Your butler for tonight</title>
+  <link rel="stylesheet" href="style.css?v=20261217-logo">
+</head>
+<body class="intro">
+
+  <header class="top">
+    <a class="brand" href="./" aria-label="Baku Social home">BAKU <span>SOCIAL</span></a>
+    <nav>
+      <a href="#chat" data-t="navButler">Butler</a>
+      <a href="#busiest" data-t="navBusiest">Busiest</a>
+      <a href="#tonight" data-t="navTonight">Tonight</a>
+      <a href="#venues" data-t="navVenues">Venues</a>
+    </nav>
+    <div class="langs" id="langs">
+      <button data-lang="en">EN</button><span>|</span><button data-lang="az">AZ</button>
+    </div>
+  </header>
+
+  <!-- The butler and the chat: everything the Telegram bot does -->
+  <section class="hero" id="chat">
+    <img class="butler-figure" src="butler.svg" alt="Your butler">
+    <p class="greeting">Good evening, sir. Where shall we go tonight?</p>
+
+    <div class="chat">
+      <div class="log" id="log" aria-live="polite"></div>
+
+      <div class="quick">
+        <button data-say="/start" data-t="qHome">🏠 Home</button>
+        <button data-say="venues" data-t="qVenues">🏙 Venues</button>
+        <button data-say="events" data-t="qEvents">🎉 Events</button>
+        <button data-say="my bookings" data-t="qBookings">📋 My bookings</button>
+        <button data-say="lively club with more girls" data-t="qLively">✨ Something lively</button>
+        <button data-say="plan my night for 4" data-t="qPlan">🌙 Plan my night</button>
+      </div>
+
+      <form class="ask" id="ask">
+        <input id="msg" autocomplete="off" data-tp="placeholder" placeholder="Tell your butler what you'd like… e.g. book velvet bar 4">
+        <button type="button" id="mic" aria-label="Speak" title="Speak instead of typing">🎙</button>
+        <button type="submit" aria-label="Send">→</button>
+      </form>
+      <div class="voicebar">
+        <button type="button" id="voiceOn" title="Let the butler speak">🔊 Voice on</button>
+        <select id="voicePick" title="Butler's voice"></select>
+      </div>
+      <p class="via" id="via"></p>
+      <div class="genres" id="genres">
+        <p class="genres-q" data-t="genresQ">What are you into tonight, sir?</p>
+        <button data-say="into rap">🎤 Rap</button>
+        <button data-say="into techno">🎧 Techno</button>
+        <button data-say="into house">🏠 House</button>
+        <button data-say="into jazz">🎷 Jazz</button>
+        <button data-say="into r&b">💃 R&B</button>
+        <button data-say="into afro">🥁 Afro</button>
+        <button data-say="into disco">🪩 Disco</button>
+        <button data-say="into chill">🌅 Chill</button>
+      </div>
+      <p class="hint" data-t="hint">Ask me anything about Baku tonight · how busy · who's there · book a table</p>
+    </div>
+  </section>
+
+  <!-- Busiest right now -->
+  <section class="block later" id="busiest">
+    <h2 data-t="busiest">Busiest right now</h2>
+    <div class="strip" id="strip"></div>
+  </section>
+
+  <!-- Tonight Baku sponsor pictures + events -->
+  <section class="block two later" id="tonight">
+    <div>
+      <h2 data-t="tonight">Tonight</h2>
+      <ul class="events" id="events"></ul>
+    </div>
+    <div class="ad" id="ad">
+      <img id="adImg" alt="">
+      <p id="adText"></p>
+    </div>
+  </section>
+
+  <!-- Every venue, live -->
+  <section class="block later" id="venues">
+    <h2><span data-t="allVenues">All venues</span> <small data-t="live">live · demo data · updates every 30 s</small></h2>
+    <div class="filters" id="filters">
+      <button class="on" data-cat="" data-t="fAll">All</button>
+      <button data-cat="Club" data-t="fClubs">Clubs</button>
+      <button data-cat="Bar" data-t="fBars">Bars</button>
+      <button data-cat="Lounge" data-t="fLounges">Lounges</button>
+      <button data-cat="Restaurant" data-t="fRestaurants">Restaurants</button>
+    </div>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <footer class="later" data-t="footer">
+    Baku Social · class project · all statistics are demo data · no real payments
+  </footer>
+
+  <script src="seating.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -24,7 +24,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "http://host.docker.internal:8000/simulate",
+        "url": "http://host.docker.internal:8001/simulate",
         "options": {}
       },
       "id": "a2000000-0000-4000-8000-000000000002",

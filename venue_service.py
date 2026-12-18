@@ -42,6 +42,9 @@ OFFER_WORDS = ["offer", "offers", "deal", "deals", "promo", "promos", "discount"
 REVEAL_WORDS = ["reveal", "unlock", "coupon"]
 CANCEL_WORDS = ["cancel", "stop", "no thanks"]
 SKIP_WORDS = ["skip", "no", "none", "nothing", "n", "no thanks"]
+# "done" / "that's it" at the bottles step also means: go to the summary
+BOTTLES_DONE_WORDS = SKIP_WORDS + ["done", "that's it", "thats it", "that is it", "finish", "finished",
+                                   "ok", "okay", "next", "continue", "yes", "y", "nope", "all good"]
 YES_WORDS = ["yes", "y", "yeah", "yep", "sure", "ok", "confirm"]
 NO_WORDS = ["no", "n", "nope"]
 
@@ -52,6 +55,8 @@ HELP_TEXT = (
     "👋 Welcome to Baku Social!\n"
     "See how busy Baku's restaurants, bars, lounges and clubs are, "
     "and book a table right here.\n\n"
+    "🎵 Not sure where to go?\n"
+    "• tell me your music: into rap · techno · house · jazz · r&b\n\n"
     "🔎 Explore\n"
     "• a venue name, e.g. velvet bar\n"
     "• how busy is pulse club?\n"
@@ -940,15 +945,38 @@ def chosen_bottles(session, chat):
     return result
 
 
+def booking_offer(session, venue, table=None, preferred=None):
+    """Prefer a selected offer. Automatic offers never include private flash deals."""
+    def eligible(offer):
+        return (offer is not None and offer.venue_id == venue.id and not offer_expired(offer)
+                and (table is None or table.is_vip or "vip" not in (offer.offer or "").lower()))
+
+    if eligible(preferred):
+        return preferred
+    offers = regular_sponsors(session).filter(Sponsor.venue_id == venue.id)
+    return max((offer for offer in offers if eligible(offer)),
+               key=lambda offer: (offer.discount_percent or 0, -offer.id), default=None)
+
+
+def saved_offer_line(reservation):
+    """Receipts use the agreed discount, even after the campaign changes."""
+    if not reservation.promo_code:
+        return ""
+    label = "✨ Offer " + reservation.promo_code
+    if reservation.discount and reservation.table_price:
+        percent = 100 * reservation.discount / reservation.table_price
+        label += f" (-{percent:g}%): -" + money(reservation.discount)
+    return label
+
+
 def prices(session, chat, venue, table=None):
     """Table (or VIP) price - offer discount + bottles + 3% fee, split per person."""
 
     base = table_price(venue, table)
 
-    sponsor = session.get(Sponsor, chat.sponsor_id) if chat.sponsor_id else None
-    percent = sponsor.discount_percent if sponsor and sponsor.discount_percent else 0
-    if sponsor and "vip" in (sponsor.offer or "").lower() and not (table and table.is_vip):
-        percent = 0   # VIP-only offer, normal table
+    preferred = session.get(Sponsor, chat.sponsor_id) if chat.sponsor_id else None
+    sponsor = booking_offer(session, venue, table, preferred)
+    percent = (sponsor.discount_percent or 0) if sponsor else 0
     discount = base * percent / 100
 
     bottles_total = 0
@@ -964,7 +992,8 @@ def prices(session, chat, venue, table=None):
         "table_price": base,
         "discount": discount,
         "percent": percent,
-        "promo_code": sponsor.promo_code if sponsor else None,
+        "promo_code": (sponsor.promo_code or sponsor.campaign) if sponsor else None,
+        "offer_text": sponsor.offer if sponsor else None,
         "bottles_total": bottles_total,
         "booking_fee": booking_fee,
         "total": total,
@@ -975,14 +1004,17 @@ def prices(session, chat, venue, table=None):
 def price_lines(session, chat, venue, table=None):
 
     p = prices(session, chat, venue, table)
-    sponsor = session.get(Sponsor, chat.sponsor_id) if chat.sponsor_id else None
 
     lines = ["Table price: " + money(p["table_price"])]
     if p["discount"] > 0:
         lines.append("✨ Offer " + p["promo_code"] + " (-" + str(p["percent"]) + "%): -" + money(p["discount"]))
-    elif sponsor is not None:
-        lines.append("✨ Offer " + sponsor.promo_code + ": " + sponsor.offer
-                     + (" (VIP tables only)" if "vip" in sponsor.offer.lower() and sponsor.discount_percent else ""))
+    elif p["offer_text"]:
+        lines.append("✨ Offer " + p["promo_code"] + ": " + p["offer_text"])
+    elif table is not None and not table.is_vip:
+        vip_offer = booking_offer(session, venue)
+        if vip_offer and "vip" in (vip_offer.offer or "").lower():
+            lines.append("ℹ️ " + (vip_offer.promo_code or vip_offer.campaign)
+                         + " applies only to VIP tables. Table " + str(table.table_number) + " is standard.")
     for item, quantity in chosen_bottles(session, chat):
         icon = "🍾 " if item.section == "Bottles" else "🍽 "
         lines.append(icon + str(quantity) + " × " + item.name + ": " + money(item.price * quantity))
@@ -1025,12 +1057,18 @@ def start_booking(session, chat, venue, guests=None, sponsor=None, wanted_table=
         other = session.get(Venue, sponsor.venue_id)
         offer_line = ("ℹ️ Code " + (sponsor.promo_code or "") + " is for "
                       + (other.name if other else "another venue") + ", so it isn't applied here.\n")
+    elif sponsor is not None and offer_expired(sponsor):
+        offer_line = "⏳ Offer " + (sponsor.promo_code or sponsor.campaign) + " has expired, sorry.\n"
     elif sponsor is not None:
-        if offer_expired(sponsor):
-            offer_line = "⏳ Offer " + sponsor.promo_code + " has expired, sorry.\n"
-        else:
-            chat.sponsor_id = sponsor.id
-            offer_line = "✨ Offer " + sponsor.promo_code + " applied: " + sponsor.offer + "\n"
+        chat.sponsor_id = sponsor.id
+
+    # Keep only explicit preferences on the chat. Re-evaluate automatic deals
+    # once the table is known, including when the guest changes tables.
+    preview = booking_offer(session, venue, preferred=sponsor)
+    if preview:
+        code = preview.promo_code or preview.campaign
+        scope = " (VIP tables only)" if "vip" in (preview.offer or "").lower() else ""
+        offer_line += "✨ Offer " + code + scope + ": " + (preview.offer or "") + "\n"
 
     tables = free_expired_tables(session, venue)
 
@@ -1044,6 +1082,7 @@ def start_booking(session, chat, venue, guests=None, sponsor=None, wanted_table=
         return (
             "😕 Sorry, every table at " + venue.name + " is taken right now.\n"
             "Check again in a little while - reserved tables free up when their hold ends."
+            + similar_with_tables(session, venue)
         )
 
     chat.table_number = wanted_table   # a table asked for by number, checked after guests
@@ -1293,6 +1332,12 @@ def parse_bottles(text, items):
             unknown.append(" ".join(names))
             continue
 
+        # Two items match equally well ("wine": red wine / sparkling wine) -> ask which one
+        tied = [i for i in items if len(set(names) & set(bottle_words(i))) == best_score]
+        if len(tied) > 1:
+            unknown.append("?" + " or ".join(i.name.lower() for i in tied))
+            continue
+
         quantity = numbers[0] if numbers else 1
         picked += [best.id] * quantity
 
@@ -1319,8 +1364,87 @@ def parse_bottles(text, items):
 def unknown_note(unknown):
     if not unknown:
         return ""
-    return ("ℹ️ I couldn't find " + ", ".join('"' + u + '"' for u in unknown)
-            + " on the menu, so I left it out.\n\n")
+    lines = []
+    which = [u[1:] for u in unknown if u.startswith("?")]
+    missing = [u for u in unknown if not u.startswith("?")]
+    if missing:
+        lines.append("ℹ️ I couldn't find " + ", ".join('"' + u + '"' for u in missing)
+                     + " on the menu, so I left it out.")
+    for choice in which:
+        lines.append("🤔 Which one - " + choice + "? Type the full name.")
+    return "\n".join(lines) + "\n\n"
+
+
+def similar_with_tables(session, venue):
+    """'Try instead': up to 3 places of the same kind that still have a free table."""
+    options = []
+    for other in public_venues(session).filter(Venue.category == venue.category, Venue.id != venue.id).all():
+        free = [t for t in free_expired_tables(session, other) if t.status == "Available"]
+        if free:
+            stats = venue_stats(other)
+            options.append((stats["occupancy"], other, stats, len(free)))
+    if not options:
+        return ""
+    options.sort(key=lambda o: o[0], reverse=True)   # liveliest first
+    lines = ["", "", "👉 Similar places with a free table:"]
+    for occupancy, other, stats, free in options[:3]:
+        lines.append(status_emoji(stats["status"]) + " " + other.name + " - " + str(stats["occupancy"]) + "% full · "
+                     + str(free) + " free table" + ("s" if free != 1 else "") + " · book " + other.name.lower())
+    return "\n".join(lines)
+
+
+def venue_detail(session, chat, lowered):
+    """Short questions about the venue you just looked at: 'ratio', 'price', 'check availability'."""
+    if not chat or not chat.venue_id or len(lowered.split()) > 4:
+        return None
+    venue = session.get(Venue, chat.venue_id)
+    if venue is None:
+        return None
+    words = set(re.findall(r"[a-z]+", lowered))
+    stats = venue_stats(venue)
+
+    if words & {"ratio", "gender", "girls", "guys", "women", "men", "mix", "crowd"}:
+        return ("👥 " + venue.name + " right now: 👩 " + str(stats["female_ratio"]) + "% women · 👨 "
+                + str(stats["male_ratio"]) + "% men\n" + status_emoji(stats["status"]) + " " + str(stats["occupancy"])
+                + "% full · " + str(stats["available"]) + " free places")
+
+    if words & {"price", "prices", "cost", "costs", "much", "expensive", "cheap"}:
+        tables = free_expired_tables(session, venue)
+        vip = [t for t in tables if t.is_vip and t.price]
+        lines = ["💳 " + venue.name + " table price: " + money(venue.table_price) + " + 3% booking fee"]
+        if vip:
+            lines.append("⭐ VIP tables: " + money(vip[0].price))
+        lines.append("🍸 Type menu for drinks and food prices, or book to reserve.")
+        return "\n".join(lines)
+
+    if words & {"availability", "avaliability", "availabilty", "available", "free", "tables", "table", "seats", "space", "room"}:
+        tables = free_expired_tables(session, venue)
+        if not tables:
+            return "Table reservations are not available at " + venue.name + " yet."
+        return "\n".join([venue.name + " right now:", ""] + tables_lines(venue, tables)
+                          + ["", "📅 Type book to reserve one."])
+
+    if words & {"phone", "call", "number", "contact"}:
+        return "📞 " + venue.name + ": " + (venue.phone or "no number listed")
+    return None
+
+
+def free_tables_for_booking(session, telegram_id):
+    """'change table' with no number: show which tables the latest booking could move to."""
+    active = active_reservations(session, telegram_id)
+    if not active:
+        return "You have no active booking to change. Type my bookings to check."
+    r = active[0]
+    venue = session.get(Venue, r.venue_id)
+    current = session.get(Table, r.table_id)
+    free = [t for t in free_expired_tables(session, venue)
+            if t.status == "Available" and (t.seats or 0) >= r.guests and t.id != r.table_id]
+    if not free:
+        return "No other free table fits your group of " + str(r.guests) + " at " + venue.name + " right now."
+    return ("🔁 Booking #" + str(r.id) + " at " + venue.name + " is at table "
+            + str(current.table_number if current else "?") + ".\n🟢 Free for " + str(r.guests) + ": "
+            + ", ".join(("⭐ VIP " if t.is_vip else "") + str(t.table_number) + " (" + str(t.seats) + " seats)" for t in free)
+            + "\nType change to table " + str(free[0].table_number) + " (or another number).")
 
 
 def change_order(session, chat, venue, lowered):
@@ -1331,18 +1455,21 @@ def change_order(session, chat, venue, lowered):
     text = re.sub(r"^(add|remove|delete|take off|no more|without|minus|cancel the|drop)\b", " ", lowered)
 
     picked, unknown, error = parse_bottles(text, items)
-    if error and not unknown:
-        return error
+    if error:
+        return unknown_note(unknown) + error
 
     current = chat.bottles.split(",") if chat.bottles else []
 
     done = []
+    missing = []
     for item_id in picked:
         item = session.get(MenuItem, item_id)
         if removing:
             if str(item_id) in current:
                 current.remove(str(item_id))
                 done.append("➖ " + item.name)
+            elif item.name not in missing:
+                missing.append(item.name)
         else:
             current.append(str(item_id))
             done.append("➕ " + item.name)
@@ -1350,6 +1477,8 @@ def change_order(session, chat, venue, lowered):
     chat.bottles = ",".join(current) if current else None
 
     if not done:
+        if missing:
+            return unknown_note(unknown) + "There's no " + " or ".join(missing) + " on your order, so nothing changed."
         return unknown_note(unknown) + "Nothing changed on your order."
 
     # Short bill so far
@@ -1434,12 +1563,12 @@ def booking_bottles(session, chat, venue, lowered):
     )
 
     note = ""
-    if lowered in SKIP_WORDS or len(items) == 0:
+    if lowered in BOTTLES_DONE_WORDS or len(items) == 0:
         pass   # keep anything already added with "add ..."
     else:
         picked, unknown, error = parse_bottles(lowered, items)
         if error:
-            return error
+            return unknown_note(unknown) + error
         if not picked:
             return unknown_note(unknown) + "Type numbers or names from the list, or skip."
         current = chat.bottles.split(",") if chat.bottles else []
@@ -1483,6 +1612,8 @@ def switch_table_in_booking(session, chat, venue, table_number):
     chosen = next((t for t in tables if t.table_number == table_number), None)
     free_text = available_tables_text(tables, chat.guests) or "No other table fits right now."
     stay = "\nYour table stays " + str(chat.table_number) + "."
+    if chat.step == "confirm":
+        stay += " Type another table number to switch, or yes to confirm your current table."
 
     if chosen is None:
         return "Table " + str(table_number) + " does not exist.\n" + free_text + stay
@@ -1528,7 +1659,6 @@ def booking_confirm(session, chat, venue, answer, name):
         )
 
     p = prices(session, chat, venue, table)
-    sponsor = session.get(Sponsor, chat.sponsor_id) if chat.sponsor_id else None
     now = datetime.now()
     deadline = now + timedelta(hours=HOLD_HOURS)
 
@@ -1568,9 +1698,9 @@ def booking_confirm(session, chat, venue, answer, name):
     ]
 
     if p["discount"] > 0:
-        lines.append("✨ You saved " + money(p["discount"]) + " with " + p["promo_code"])
-    elif sponsor is not None:
-        lines.append("✨ " + sponsor.promo_code + ": " + sponsor.offer + " - show it at the door")
+        lines.append(saved_offer_line(reservation))
+    elif p["offer_text"]:
+        lines.append(saved_offer_line(reservation) + ": " + p["offer_text"] + " - show it at the door")
 
     order = chosen_bottles(session, chat)
     if order:
@@ -1666,6 +1796,10 @@ def continue_booking(session, chat, text, name):
         return booking_bottles(session, chat, venue, lowered)
 
     if chat.step == "confirm":
+        # The alternatives after a failed switch invite a bare table number.
+        # Earlier, at the pre-order step, bare numbers still select menu items.
+        if lowered.isdecimal() and len(lowered) <= 9:
+            return switch_table_in_booking(session, chat, venue, int(lowered))
         if is_people_answer(lowered) and not lowered.isdecimal():
             return booking_change_guests(session, chat, venue, first_number(lowered))
         if lowered not in YES_WORDS + NO_WORDS and mentions_menu_item(session, venue, lowered):
@@ -1697,7 +1831,7 @@ def is_booking_answer(session, chat, lowered):
         return lowered in YES_WORDS or lowered in NO_WORDS or lowered.isdecimal()
 
     if chat.step == "bottles":
-        if lowered in SKIP_WORDS:
+        if lowered in BOTTLES_DONE_WORDS:
             return True
         venue = session.get(Venue, chat.venue_id) if chat.venue_id else None
         known = set()
@@ -1915,6 +2049,8 @@ def pay_booking(session, chat, lowered):
         "Total: " + money(r.total_price),
         "Your table is locked in for the night. 🎉",
     ]
+    if r.promo_code:
+        lines.append(saved_offer_line(r))
     if venue.is_secret and venue.password:
         lines.append("🔑 Door password: \"" + venue.password + "\"")
     lines.append("")
@@ -1928,7 +2064,8 @@ def split_booking(session, chat, lowered):
         return "You have no booking to split. Type my bookings to check."
     venue = session.get(Venue, r.venue_id)
     table = session.get(Table, r.table_id)
-    return ft.split_message(venue, table, r, ft.dress_line(session, venue))
+    message = ft.split_message(venue, table, r, ft.dress_line(session, venue))
+    return message + ("\n" + saved_offer_line(r) if r.promo_code else "")
 
 
 def active_reservations(session, telegram_id):
@@ -1985,6 +2122,12 @@ def change_table(session, telegram_id, number, reservation_id=None):
     old_base = r.table_price or venue.table_price
     percent = (r.discount or 0) / old_base if old_base else 0
     base = table_price(venue, new)
+    if r.promo_code and not new.is_vip:
+        original = session.query(Sponsor).filter_by(venue_id=venue.id, promo_code=r.promo_code).first()
+        if original and "vip" in (original.offer or "").lower():
+            replacement = booking_offer(session, venue, new)
+            percent = ((replacement.discount_percent or 0) / 100) if replacement else 0
+            r.promo_code = (replacement.promo_code or replacement.campaign) if replacement else None
     discount = base * percent
     subtotal = base - discount + (r.bottles_total or 0)
     old_total = r.total_price or 0
@@ -2086,6 +2229,112 @@ def empty_reply():
     }
 
 
+REPLY_KINDS = [   # checked on the English text, before any translation
+    ("secrets", r"SECRET BARS OF BAKU"),
+    ("venue", r"^(🤫 |📍 )"),
+    ("table", r"Which table would you like"),
+    ("bottles", r"Pre-order bottles or food"),
+    ("summary", r"BOOKING SUMMARY"),
+    ("reserved", r"TEMPORARY RESERVATION"),
+    ("paid", r"PAID \(demo\)"),
+    ("cancelled", r"(💔|😢).*(cancelled|maybe next time)"),
+    ("search", r"BEST MATCHES|BUSIEST RIGHT NOW|QUIETEST"),
+    ("plan", r"YOUR NIGHT PLAN"),
+    ("compare", r"⚖️"),
+    ("events", r"UPCOMING EVENTS"),
+    ("notfound", r"couldn't find that"),
+    ("welcome", r"Welcome to Baku Social"),
+    ("taste_question", r"What are you into tonight"),
+    ("taste", r"your butler's picks"),
+]
+
+
+MAIN_CHOICES = [
+    {"text": "🎵 What's my vibe?", "data": "what am i into"},
+    {"text": "🔥 Busiest now", "data": "busiest"},
+    {"text": "🏙 All venues", "data": "venues"},
+    {"text": "🎉 Events", "data": "events"},
+    {"text": "🌙 Plan my night", "data": "plan my night for 4"},
+    {"text": "📋 My bookings", "data": "my bookings"},
+    {"text": "🤫 Secret bars", "data": "secret bars"},
+]
+GENRE_CHOICES = [{"text": label, "data": "into " + word} for label, word in [
+    ("🎤 Rap", "rap"), ("🎧 Techno", "techno"), ("🏠 House", "house"), ("🎷 Jazz", "jazz"),
+    ("💃 R&B", "r&b"), ("🥁 Afro", "afro"), ("🪩 Disco", "disco"), ("🌅 Chill", "chill")]]
+BOOKING_STEP_NUMBERS = {"guests": 1, "table": 2, "waitlist": 2, "bottles": 3, "confirm": 4}
+
+
+def reply_choices(session, chat, reply):
+    """The buttons for the next step, so the website can be used by tapping alone.
+    Returns (choices, step): choices = [{"text", "data"}], step = {"name", "number", "total"} or None."""
+    kind = reply.get("kind")
+    step = chat.step if chat else None
+    venue = session.get(Venue, chat.venue_id) if chat and chat.venue_id else None
+    choices = []
+
+    if step in BOOKING_STEP_NUMBERS:
+        info = {"name": "Booking" + (" · " + venue.name if venue else ""), "number": BOOKING_STEP_NUMBERS[step], "total": 4}
+        if step == "guests":
+            choices = [{"text": str(n) + (" person" if n == 1 else " people"), "data": str(n)} for n in [2, 3, 4, 5, 6, 8, 10]]
+        elif step == "table" and venue is not None:
+            fits = [t for t in free_expired_tables(session, venue) if t.status == "Available" and (t.seats or 0) >= (chat.guests or 1)]
+            choices = [{"text": ("⭐ VIP " if t.is_vip else "Table ") + str(t.table_number) + " · " + str(t.seats) + " seats",
+                        "data": str(t.table_number)} for t in fits[:8]]
+        elif step == "waitlist":
+            choices = [{"text": "🔔 Yes, tell me", "data": "yes"}, {"text": "No thanks", "data": "no"}]
+        elif step == "bottles" and venue is not None:
+            choices = [{"text": "Skip", "data": "skip"}] + [
+                {"text": "+ " + i.name + " · " + money(i.price), "data": "1 " + i.name.lower()} for i in orderable_items(session, venue)[:9]]
+        elif step == "confirm" and venue is not None:
+            choices = [{"text": "✅ Yes, book it", "data": "yes"}] + [
+                {"text": "+ " + i.name, "data": "add " + i.name.lower()} for i in orderable_items(session, venue)[:5]] + [
+                {"text": "✖ No", "data": "no"}]
+        choices.append({"text": "Cancel booking", "data": "cancel"})
+        return choices, info
+
+    if step == "cancel_confirm":
+        return [{"text": "Yes, cancel it", "data": "yes"}, {"text": "No, keep it", "data": "no"}], None
+    if step == "language":
+        return [{"text": "English", "data": "1"}, {"text": "Azərbaycan dili", "data": "2"}, {"text": "Русский", "data": "3"}], None
+
+    if kind == "taste_question":
+        return GENRE_CHOICES, None
+    if kind in ["search", "taste", "plan", "compare"] and chat and chat.last_options:
+        picks = [session.get(Venue, int(i)) for i in chat.last_options.split(",") if i]
+        choices = [{"text": "📍 " + v.name, "data": v.name} for v in picks if v is not None]
+        choices += [{"text": "📅 Book " + v.name, "data": "book " + v.name.lower()} for v in picks[:1] if v is not None]
+        if len(picks) >= 2:
+            choices.append({"text": "📊 Poll my friends", "data": "poll"})
+        return choices, None
+    if kind == "venue" and venue is not None:
+        return [{"text": "⏰ Best time", "data": "best time " + venue.name.lower()},
+                {"text": "🚕 Ride there", "data": "ride to " + venue.name.lower()},
+                {"text": "👥 Crowd mix", "data": "ratio"},
+                {"text": "🏠 Back to start", "data": "/start"}], None
+    if chat and ("YOUR BOOKINGS" in (reply.get("text") or "")):
+        for r in active_reservations(session, chat.telegram_id)[:3]:
+            v = session.get(Venue, r.venue_id)
+            name = v.name if v else "booking"
+            if r.status != "Paid":
+                choices.append({"text": "💳 Pay #" + str(r.id) + " " + name, "data": "pay " + str(r.id)})
+            choices.append({"text": "❌ Cancel #" + str(r.id), "data": "cancel " + str(r.id)})
+        choices.append({"text": "🕰 History", "data": "history"})
+        return choices, None
+    if kind in ["welcome", "notfound", "cancelled", "events", None] or kind == "secrets":
+        return MAIN_CHOICES, None
+    return choices, None
+
+
+def reply_kind(reply):
+    text = reply.get("text") or ""
+    if reply.get("found"):
+        return "venue"
+    for kind, pattern in REPLY_KINDS:
+        if re.search(pattern, text, re.IGNORECASE | re.DOTALL):
+            return kind
+    return None
+
+
 def clean_text(text):
     """Lower case, no emoji or stray symbols: '🏠 Home' -> 'home', 'table 7\\' -> 'table 7'."""
     t = (text or "").strip()
@@ -2110,6 +2359,19 @@ def bot_reply(session, user_text, telegram_id=None, name=None, from_button=False
 
     lowered = clean_text(text)
     reply["text"] = answer(session, chat, text, lowered, name, reply)
+    # Snapshot only the room whose tables are already shown, before translation.
+    if str(telegram_id).startswith("web-") and chat and chat.venue_id and "🪑 TABLES" in reply["text"]:
+        room = session.get(Venue, chat.venue_id)
+        if room and room.name in reply["text"]:
+            reply["seating"] = {
+                "name": room.name, "category": room.category,
+                "style": "library" if room.name == "The Hidden Archive" else "standard",
+                "tables": [{"number": t.table_number, "seats": t.seats, "vip": bool(t.is_vip),
+                            "status": t.status} for t in free_expired_tables(session, room)]
+            }
+    reply["kind"] = reply_kind(reply)          # what sort of answer this is (the website butler uses it)
+    reply["language"] = language
+    reply["choices"], reply["step"] = reply_choices(session, chat, reply)   # tap-able next steps (website)
 
     extra = getattr(chat, "_two_buttons", None) if chat else None
     if extra:
@@ -2185,7 +2447,7 @@ def answer(session, chat, text, lowered, name, reply):
         if choice is None:
             return "Type 1, 2 or 3.\n\n" + LANGUAGE_MENU
         if choice != "en" and not translator.available():
-            return ("🌐 Azerbaijani and Russian need a Groq key in the .env file (GROQ_API_KEY). "
+            return ("🌐 Azerbaijani and Russian need a Groq key in the .env file (`GROQ_API_KEY`). "
                     "The bot stays in English for now.")
         chat.language = choice
         return {"en": "🌐 Language: English", "az": "🌐 Language set. I'll answer in Azerbaijani.",
@@ -2261,7 +2523,8 @@ def answer(session, chat, text, lowered, name, reply):
         return cancel_all(session, chat.telegram_id)
 
     # Greetings, help and the Home button (also forgets the last venue)
-    if lowered in ["", "start", "help", "hi", "hello", "salam", "commands", "home", "menu home", "main menu"]:
+    if lowered in ["", "start", "help", "hi", "hello", "salam", "commands", "home", "menu home", "main menu",
+                   "new", "restart", "start over", "back"]:
         if chat:
             reset_booking(chat)
             chat.venue_id = None
@@ -2281,8 +2544,14 @@ def answer(session, chat, text, lowered, name, reply):
         reset_booking(chat)
         return history_message(session, chat, show_all=lowered.endswith("all"))
 
+    # "change table" with no number, after booking
+    if chat and chat.step not in BOOKING_STEPS and re.fullmatch(
+            r"(change|switch|move)( my)?( booking)?( the| my)? table( please)?|another table|different table", lowered):
+        return free_tables_for_booking(session, chat.telegram_id)
+
     # My bookings / cancel booking 3 / cancel 1, 3
-    if chat and ("my booking" in lowered or "my reservation" in lowered):
+    if chat and ("my booking" in lowered or "my reservation" in lowered
+                 or lowered in ["bookings", "reservations", "my bookings list", "booked", "orders", "my orders"]):
         reset_booking(chat)
         return my_bookings_message(session, chat.telegram_id)
 
@@ -2295,10 +2564,21 @@ def answer(session, chat, text, lowered, name, reply):
                  or "lock in" in lowered or lowered in ["payment", "pay now", "how do i pay", "pay for it"]):
         if not (chat.step in BOOKING_STEPS):
             return pay_booking(session, chat, lowered)
+        if re.search(r"\d", lowered):
+            # "pay 3" in the middle of a new booking = pay booking #3, not "table 3"
+            draft = session.get(Venue, chat.venue_id) if chat.venue_id else None
+            return (pay_booking(session, chat, lowered) + "\n\n↩️ Back to your new booking"
+                    + (" at " + draft.name if draft else "") + ": "
+                    + (current_question(session, chat, draft) if draft else ""))
 
     if chat and re.fullmatch(r"(split|share)(\s+(the\s+)?(bill|cost|booking))?(\s+#?\d+)?", lowered):
         if not (chat.step in BOOKING_STEPS):
             return split_booking(session, chat, lowered)
+        if re.search(r"\d", lowered):
+            draft = session.get(Venue, chat.venue_id) if chat.venue_id else None
+            return (split_booking(session, chat, lowered) + "\n\n↩️ Back to your new booking"
+                    + (" at " + draft.name if draft else "") + ": "
+                    + (current_question(session, chat, draft) if draft else ""))
 
     # "add sushi" / "remove vodka" at any step of a booking
     if chat and chat.step in BOOKING_STEPS and re.match(
@@ -2350,6 +2630,7 @@ def venue_card(session, chat, venue, reply, sponsor=None, header=""):
 
     reply["found"] = True
     reply["venue"] = venue.name
+    reply["venue_status"] = venue_stats(venue)["status"]   # Quiet / Moderate / Busy / Almost full
     reply["booking_url"] = info["booking_url"] or info["maps_url"]
     reply["maps_url"] = info["maps_url"]
 
@@ -2435,7 +2716,7 @@ def make_poll(session, chat, lowered):
     for number, option in enumerate(options, start=1):
         lines.append(str(number) + ". " + option)
     lines.append("— — — — —")
-    lines.append("(For a real tap-to-vote poll, add TELEGRAM_BOT_TOKEN to the .env file.)")
+    lines.append("(For a real tap-to-vote poll, add `TELEGRAM_BOT_TOKEN` to the .env file.)")
     return "\n".join(lines)
 
 
@@ -2557,6 +2838,26 @@ def normal_answer(session, chat, text, lowered, name, reply):
         return ft.save_rating(session, chat.telegram_id, venue, int(stars.group(1)))
 
     # Vibe search: "lively club with more girls", "quiet bar with a free table", "cheap restaurant near"
+    # Music taste: "what are you into?" / "into rap" / "techno" / "where for jazz"
+    if re.fullmatch(r"(music|my music|taste|my taste|what (are you|am i) into|suggest|recommend( me)?( something)?|surprise me)", lowered):
+        return ft.TASTE_QUESTION
+    genre = ft.find_genre(lowered)
+    if genre and (len(lowered.split()) <= 2 or re.search(r"\b(into|like|love|feel|mood|vibe|want|where|play|playing|music|night|tonight|for)\b", lowered)) \
+            and find_venue(session, text, chat) is None:
+        picks, message = ft.music_suggestion(session, genre, public_venues(session).all(), venue_stats, status_emoji,
+                                             list_events(session))
+        if picks:
+            best = picks[0]
+            if chat:
+                chat.venue_id = best.id     # so "book" / "ratio" / "price" mean this place next
+            set_extra_buttons(chat, "📅 Book " + best.name, "book " + best.name.lower(), "📍 " + best.name, best.name)
+            remember_options(chat, picks)   # "poll" lets friends vote on these
+        return message
+
+    detail = venue_detail(session, chat, lowered)
+    if detail is not None and find_venue(session, text, chat) is None:
+        return detail
+
     if ft.is_vibe_search(lowered) and not lowered.startswith(("book", "reserve")) and find_venue(session, text, chat) is None:
         guests = first_number(lowered)
         results, wishes = ft.vibe_search(session, lowered, public_venues(session).all(), venue_stats,
@@ -2683,7 +2984,10 @@ def normal_answer(session, chat, text, lowered, name, reply):
 
     # Events / parties: "upcoming parties", "any parites tonight?"
     if has_word(lowered, EVENT_WORDS):
-        return events_message(list_events(session), show_all=has_word(lowered, ["all"]))
+        all_events = list_events(session)
+        today = datetime.now().strftime("%Y-%m-%d")
+        upcoming = [e for e in all_events if str(e["date"]) >= today]   # past nights are hidden
+        return events_message(upcoming or all_events, show_all=has_word(lowered, ["all"]))
 
     # A dish or bottle from the last venue's menu: "sushi platter"
     last = session.get(Venue, chat.venue_id) if chat and chat.venue_id else None

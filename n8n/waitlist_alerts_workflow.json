@@ -24,7 +24,7 @@
   {
    "parameters": {
     "method": "POST",
-    "url": "http://host.docker.internal:8000/waitlist/due",
+    "url": "http://host.docker.internal:8001/waitlist/due",
     "options": {}
    },
    "id": "e1000000-0000-4000-8000-000000000002",

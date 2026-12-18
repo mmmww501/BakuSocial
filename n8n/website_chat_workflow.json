@@ -1,0 +1,59 @@
+{
+  "name": "Baku Social - Website chat",
+  "active": false,
+  "nodes": [
+    {
+      "id": "579cb303-e4d7-4503-a7d1-8d8ffc71cef7",
+      "webhookId": "b5b97cfa-cc2c-4642-aa68-f56fa3642275",
+      "name": "Website chat",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "baku-web",
+        "responseMode": "lastNode",
+        "options": {
+          "allowedOrigins": "http://127.0.0.1:8001,http://localhost:8001"
+        }
+      }
+    },
+    {
+      "id": "a0448ef9-27cd-4b1c-b513-7d3ebff1b35e",
+      "name": "Ask Baku Social",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8001/bot/reply",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({text: String($json.body.text || \"\").slice(0,1000), telegram_id: \"web-\" + String($json.body.telegram_id || \"\").replace(/^web-/, \"\").slice(0,50), name: \"Website guest\", button: $json.body.button === true}) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Website chat": {
+      "main": [
+        [
+          {
+            "node": "Ask Baku Social",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

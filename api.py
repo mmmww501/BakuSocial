@@ -1,7 +1,7 @@
 # api.py
 # FastAPI server - connects the database to n8n / Telegram.
-# Run with:   uvicorn api:app --reload
-# Then open:  http://127.0.0.1:8000/docs   to try every endpoint.
+# Run with:   python run_api.py
+# Then open:  http://127.0.0.1:8001/docs   to try every endpoint.
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
@@ -149,3 +149,13 @@ def waitlist_due():
 
     with Session(engine) as session:
         return {"messages": venue_service.waitlist_due(session)}
+
+
+# The website (HTML + JavaScript in the "site" folder): http://localhost:8001/site/
+# Added last, so it never hides an API route above.
+import os
+from fastapi.staticfiles import StaticFiles
+
+SITE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "site")
+if os.path.isdir(SITE_DIR):
+    app.mount("/site", StaticFiles(directory=SITE_DIR, html=True), name="site")

@@ -2,7 +2,7 @@
 # 1. Installs the packages      (pip install -r requirements.txt)
 # 2. Updates + fills the database (migrate_columns, seed_data, add_contacts, add_tables,
 #                                  add_venues, upgrade_v2, upgrade_v3)
-# 3. Starts the API              (python run_api.py)  -> http://127.0.0.1:8000/docs
+# 3. Starts the API              (python run_api.py)  -> http://127.0.0.1:8001/docs
 # Stop the API with the red square in the Run panel.
 
 import subprocess
@@ -32,5 +32,5 @@ print()
 subprocess.check_call([sys.executable, "upgrade_v3.py"])
 print()
 
-print("Starting the API... open http://127.0.0.1:8000/docs")
+print("Starting the API... open http://127.0.0.1:8001/docs")
 subprocess.call([sys.executable, "run_api.py"])

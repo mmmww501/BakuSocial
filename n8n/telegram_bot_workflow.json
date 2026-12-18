@@ -74,7 +74,7 @@
   {
    "parameters": {
     "method": "POST",
-    "url": "http://host.docker.internal:8000/bot/reply",
+    "url": "http://host.docker.internal:8001/bot/reply",
     "sendBody": true,
     "specifyBody": "json",
     "jsonBody": "={{ JSON.stringify({ text: $json.message ? ($json.message.text || '') : $json.callback_query.data, telegram_id: String(($json.message || $json.callback_query.message).chat.id), name: ($json.message || $json.callback_query).from.first_name, button: !!$json.callback_query }) }}",
@@ -239,7 +239,7 @@
   },
   {
    "parameters": {
-    "url": "={{ 'http://host.docker.internal:8000' + $('Ask Baku Social API').item.json.ad.image_path }}",
+    "url": "={{ 'http://host.docker.internal:8001' + $('Ask Baku Social API').item.json.ad.image_path }}",
     "options": {
      "response": {
       "response": {

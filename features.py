@@ -532,3 +532,82 @@ def dress_line(session, venue):
     if event is None:
         return None
     return "👔 Dress code: " + event.dress_code + " · ✅ " + event.entry_requirement
+
+
+
+# ---------- Music taste: "what are you into?" -> where to go ----------
+
+# The music each venue is known for (demo data)
+VENUE_MUSIC = {
+    "Pulse Club": ["techno", "house"],
+    "Midnight Lounge": ["deep house", "house", "rap"],
+    "Neon Garage": ["rap", "hip hop", "trap"],
+    "Orbit Club": ["house", "edm", "pop"],
+    "Velvet Bar": ["r&b", "rap", "pop"],
+    "Amber Rooftop": ["chill", "deep house"],
+    "Nizami Jazz Room": ["jazz", "soul"],
+    "Icheri Wine Bar": ["acoustic", "chill", "jazz"],
+    "Boulevard Social": ["disco", "funk", "r&b"],
+    "Velour Lounge": ["r&b", "afro", "rap"],
+}
+
+# What people type -> one genre
+GENRE_WORDS = {
+    "rap": "rap", "hip hop": "rap", "hiphop": "rap", "hip-hop": "rap", "trap": "rap", "drill": "rap",
+    "techno": "techno", "tekno": "techno",
+    "house": "house", "deep house": "deep house", "deephouse": "deep house", "edm": "house", "electronic": "techno",
+    "jazz": "jazz", "soul": "jazz", "blues": "jazz",
+    "r&b": "r&b", "rnb": "r&b", "r and b": "r&b",
+    "afro": "afro", "afrobeats": "afro", "amapiano": "afro",
+    "disco": "disco", "funk": "disco", "retro": "disco",
+    "chill": "chill", "lounge": "chill", "acoustic": "chill", "relax": "chill",
+    "pop": "pop",
+}
+GENRE_EMOJI = {"rap": "🎤", "techno": "🎧", "house": "🏠", "deep house": "🌊", "jazz": "🎷",
+               "r&b": "💃", "afro": "🥁", "disco": "🪩", "chill": "🌅", "pop": "✨"}
+
+TASTE_QUESTION = ("🎵 What are you into tonight, sir?\n"
+                  "🎤 Rap · 🎧 Techno · 🏠 House · 🎷 Jazz · 💃 R&B · 🥁 Afro · 🪩 Disco · 🌅 Chill\n"
+                  "Type one, e.g. into rap - and I'll tell you where to go.")
+
+
+def find_genre(lowered):
+    for words in sorted(GENRE_WORDS, key=len, reverse=True):   # "deep house" before "house"
+        if re.search(r"(?<![a-z])" + re.escape(words) + r"(?![a-z])", lowered):
+            return GENRE_WORDS[words]
+    return None
+
+
+def music_suggestion(session, genre, venues, venue_stats, status_emoji, events):
+    """Best places for a music taste right now: matching venues, liveliest first (but not packed)."""
+    matches = []
+    for venue in venues:
+        styles = VENUE_MUSIC.get(venue.name, [])
+        if genre in styles or (genre == "house" and "deep house" in styles):
+            stats = venue_stats(venue)
+            score = stats["occupancy"] if stats["status"] != "Almost full" else 35
+            score += 10 if styles and styles[0] == genre else 0       # it's their main sound
+            matches.append((score, venue, stats))
+    matches.sort(key=lambda m: m[0], reverse=True)
+
+    emoji = GENRE_EMOJI.get(genre, "🎵")
+    if not matches:
+        return [], emoji + " Nobody's really playing " + genre + " tonight, sir. Try busiest to see where it's lively."
+
+    lines = [emoji + " " + genre.upper() + " TONIGHT - your butler's picks (demo)", ""]
+    for number, (score, venue, stats) in enumerate(matches[:3], start=1):
+        ride = ride_from_start(venue)
+        lines.append(str(number) + ". " + status_emoji(stats["status"]) + " " + venue.name + " (" + venue.category + ", " + venue.location + ")")
+        lines.append("   " + str(stats["occupancy"]) + "% full · 👩 " + str(stats["female_ratio"]) + "% · 🚕 ~"
+                     + f"{ride['price']:.0f}" + " AZN · plays " + ", ".join(VENUE_MUSIC[venue.name]))
+
+    today = datetime.now().strftime("%Y-%m-%d")
+    on = [e for e in events if genre.split()[-1] in (e.get("music") or "").lower() and (e.get("date") or "") >= today]
+    if on:
+        lines.append("")
+        lines.append("🎉 Coming up: " + "; ".join(e["name"] + " @ " + e["venue"] + " (" + e["date"] + ")" for e in on[:2]))
+
+    best = matches[0][1]
+    lines.append("")
+    lines.append("👉 My pick: " + best.name + ". Type book " + best.name.lower() + " to get a table.")
+    return [m[1] for m in matches[:3]], "\n".join(lines)

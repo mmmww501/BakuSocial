@@ -1,10 +1,37 @@
-# run_api.py
-# Same as typing "uvicorn api:app --reload --host 0.0.0.0",
-# but you can run it with PyCharm's Run button.
-# Then open http://127.0.0.1:8000/docs
+"""Run Baku Social from PyCharm or python run_api.py."""
+from http.client import HTTPConnection, HTTPException
+import json
+import socket
 
 import uvicorn
 
-# The guard stops macOS from starting the server twice when reload is on
+HOST = "127.0.0.1"
+PORT = 8001
+
+
+def already_running():
+    with socket.socket() as sock:
+        try:
+            sock.bind((HOST, PORT))
+        except OSError as error:
+            import errno
+            if error.errno != errno.EADDRINUSE:
+                raise
+        else:
+            return False
+    conn = HTTPConnection(HOST, PORT, timeout=3)
+    try:
+        conn.request("GET", "/")
+        response = conn.getresponse()
+        return response.status == 200 and json.loads(response.read(4096)).get("message") == "Baku Social API is running"
+    except (OSError, HTTPException, ValueError, AttributeError):
+        return False
+    finally:
+        conn.close()
+
+
 if __name__ == "__main__":
-    uvicorn.run("api:app", host="0.0.0.0", port=8000, reload=True)
+    if already_running():
+        print(f"Baku Social is already running. Open http://{HOST}:{PORT}/site/")
+    else:
+        uvicorn.run("api:app", host=HOST, port=PORT, reload=True)
