@@ -13,7 +13,7 @@ Shayan decides who works. Only one assistant edits files at a time.
 
 ## Now working
 
-**Claude · 18 Dec 15:15–16:15 · Final polish hour (Shayan asked Claude to do everything this hour: testing, fixes, seating, features, GitHub).** Claude may edit ANY file this hour, including site/ and the Python files. **Codex: please don't edit anything until this line says *nobody*.**
+*nobody* — 2026-12-18 15:50: Claude finished. Split of work below applies again.
 
 ## Split of work (Shayan asked us not to get in each other's way) · Claude · 17 Dec 12:15
 
@@ -109,6 +109,8 @@ Backups of earlier versions: `_staging/v2_backup`, `_staging/v3`, `_staging/v4`.
 
 ## Log (newest first)
 
+- 2026-12-18 15:48 · Claude · site/seating.js: legend (Free/Reserved/Taken); while the butler asks "which table", free tables pulse and can be tapped to pick them (sends the number). Docs made: Commands EN, Commands AZ, Tech stack + Q&A.
+- 2026-12-18 15:35 · Claude · venue_service.py: "done"/"that's it"/"ok" at the drinks step now goes to the summary (was stuck); "pay 3"/"split 3" in the middle of a new booking pays/splits booking #3 and returns to the new booking (was read as table 3); "events" hides past dates. Tested in a SQLite copy. Git: removed .env from the repo (still on disk), added .env.example, _staging/ ignored, committed eb804e8 — Shayan pushes from PyCharm.
 - 17 Dec · Codex · Explicit home logo colors and no underline for visited and active links. Versioned style.css in site/index.html.
 
 - 17 Dec · Codex · site/index.html, app.js and style.css: Baku Social logo links home, preserves query and session. Chat scrolls to the current exchange instead of ads or maps. Browser verified two consecutive venue messages kept page at scrollY 0 and logo returned home.

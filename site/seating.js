@@ -53,6 +53,12 @@ window.drawSeating = function (box, reply) {
   svg.setAttribute("role","img");
   svg.setAttribute("aria-label",room.name+" · "+placed.map(([t]) => (t.vip?"VIP ":"")+t.number+", "+t.seats+" "+tr("seats","yer")+", "+status[t.status]).join(". "));
   svg.style.cssText="display:block;width:100%;height:auto;font-family:system-ui,sans-serif;letter-spacing:normal";
+  const picking = reply.kind==="table" && typeof window.send==="function";
+  if(picking){
+    const st=document.createElementNS(ns,"style");
+    st.textContent="@keyframes seatPulse{0%{opacity:.9;transform:scale(1)}100%{opacity:0;transform:scale(1.35)}}.seat-pulse{transform-box:fill-box;transform-origin:center;animation:seatPulse 1.6s ease-out infinite}";
+    svg.appendChild(st);
+  }
   function shape(tag,attrs,text) {
     const el=document.createElementNS(ns,tag);
     for(const [key,value] of Object.entries(attrs)) el.setAttribute(key,value);
@@ -91,6 +97,14 @@ window.drawSeating = function (box, reply) {
     write(x,y-17,(t.vip?"VIP ":"")+t.number,t.vip?14:17,t.vip?accent:"#fff");
     write(x,y+1,t.seats+" "+tr("seats","yer"),13);
     write(x,y+17,status[t.status] || t.status,12,colour);
+    if(picking && t.status==="Available"){
+      shape("rect",{x:x-35,y:y-32,width:70,height:64,rx:t.vip?12:32,fill:"none",stroke:colour,"stroke-width":2,class:"seat-pulse"});
+      const hit=document.createElementNS(ns,"rect");
+      for(const [k,v] of Object.entries({x:x-48,y:y-48,width:96,height:96,rx:20,fill:"transparent",style:"cursor:pointer"})) hit.setAttribute(k,v);
+      const tip=document.createElementNS(ns,"title"); tip.textContent=tr("Book table ","Masa seç ")+t.number; hit.append(tip);
+      hit.dataset.table=t.number;
+      svg.appendChild(hit);
+    }
   }
   rect(75,bottom+18,114,30,7,"#303447");
   write(75,bottom+18,room.category==="Restaurant"?tr("Service","Servis"):"Bar");
@@ -118,7 +132,27 @@ window.drawSeating = function (box, reply) {
     document.body.append(dialog);
     dialog.showModal();
   };
-  fig.append(caption,zoom);
+  const legend=document.createElement("div");
+  legend.style.cssText="display:flex;gap:14px;flex-wrap:wrap;margin-top:8px;font:600 12px system-ui;color:#c9cbd6";
+  for(const key of ["Available","Reserved","Occupied"]){
+    const item=document.createElement("span");
+    item.innerHTML='<i style="display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;background:'+colours[key]+'"></i>'+status[key];
+    legend.append(item);
+  }
+  if(picking){
+    const hint=document.createElement("span");
+    hint.textContent="👆 "+tr("Tap a green table to pick it","Seçmək üçün yaşıl masaya toxun");
+    hint.style.color=colours.Available;
+    legend.append(hint);
+  }
+  // tapping a free table answers "which table?" for you (the zoom only opens elsewhere)
+  zoom.addEventListener("click",ev=>{
+    const n=ev.target?.dataset?.table;
+    if(!n) return;
+    ev.stopImmediatePropagation(); ev.preventDefault();
+    window.send(String(n));
+  },true);
+  fig.append(caption,zoom,legend);
   box.append(fig);
   return fig;
 };
