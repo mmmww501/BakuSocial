@@ -109,6 +109,7 @@ Backups of earlier versions: `_staging/v2_backup`, `_staging/v3`, `_staging/v4`.
 
 ## Log (newest first)
 
+- 2026-12-18 16:05 · Claude · Shayan: Ollama/Gemma is a separate class topic, NOT part of Baku Social. Moved n8n/gemma_helper_workflow.json out of the project (to _staging/separate_lessons/, git-ignored). The n8n "Gemma helper" workflow is unpublished and unrelated to the bot.
 - 2026-12-18 16:03 · Claude · Gemma helper switched to the teacher's setup: n8n "Ollama account" credential (Base URL http://ollama:11434) + AI Agent + Ollama Chat Model, model batiai/gemma4-e2b:q4 (Shayan pulls it with docker exec). Workflow is UNPUBLISHED (off) on purpose — turn on only when needed. Telegram bot does not use it.
 - 2026-12-18 15:58 · Claude · Butler reactions (Shayan's "poses" idea, light version): new site/poses.js + one hook in app.js showReply + script tag (cache-busted ?v=1218b) in index.html. Booked/paid → disco glow + confetti + 🎉; drink added → leans in + 👉; cancelled → shakes head, greys out + 🙅. No new drawings yet. Cleaned up test bookings #10, #13 in the browser-pane session.
 - 2026-12-18 15:48 · Claude · site/seating.js: legend (Free/Reserved/Taken); while the butler asks "which table", free tables pulse and can be tapped to pick them (sends the number). Docs made: Commands EN, Commands AZ, Tech stack + Q&A.
